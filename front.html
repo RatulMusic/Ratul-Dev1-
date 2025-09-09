@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blood Bank Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+        // Global variables for application state
+        let currentDonors = [];
+        let currentPatients = [];
+        let isEditing = false;
+        let currentEditId = null;
+
+        // --- CONFIGURATION ---
+        // Change this to the base URL of your FastAPI backend
+        const BACKEND_URL = "http://localhost:8000";
+
+        const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+
+        const showNotification = (message, bgColor) => {
+            const notification = document.getElementById('notification');
+            notification.textContent = message;
+            notification.className = `p-3 rounded-lg text-white font-semibold transition-transform transform duration-300 translate-y-0 ${bgColor} fixed top-4 left-1/2 -translate-x-1/2 z-50`;
+            setTimeout(() => {
+                notification.classList.add('-translate-y-full', 'opacity-0');
+            }, 3000);
+            setTimeout(() => {
+                 notification.classList.remove('opacity-0', '-translate-y-full');
+            }, 3500);
+        };
+
+        const fetchData = async () => {
+            console.log("Fetching data from backend...");
+            try {
+                // Fetch donors and patients in parallel
+                const [donorsResponse, patientsResponse] = await Promise.all([
+                    fetch(`${BACKEND_URL}/donors`),
+                    fetch(`${BACKEND_URL}/patients`)
+                ]);
+
+                if (!donorsResponse.ok) throw new Error('Failed to fetch donors');
+                if (!patientsResponse.ok) throw new Error('Failed to fetch patients');
+
+                currentDonors = await donorsResponse.json();
+                currentPatients = await patientsResponse.json();
+                
+                renderDonors(currentDonors);
+                renderPatients(currentPatients);
+
+            } catch (e) {
+                console.error("Error fetching data:", e);
+                showNotification(`Error: Could not connect to backend. Is it running at ${BACKEND_URL}?`, 'bg-red-500');
+            }
+        };
+
+        const renderDonors = (donors) => {
+            const donorsList = document.getElementById('donorsList');
+            donorsList.innerHTML = '';
+            if (donors.length === 0) {
+                donorsList.innerHTML = '<li class="text-gray-400 text-center">No donors found. Add a new donor.</li>';
+            } else {
+                donors.forEach(donor => {
+                    const li = document.createElement('li');
+                    li.className = 'p-4 bg-white/5 rounded-lg flex justify-between items-center shadow-lg';
+                    li.innerHTML = `
+                        <div>
+                            <p class="text-xl font-bold">${donor.name}</p>
+                            <p class="text-sm text-gray-400">Blood Group: <span class="font-semibold text-red-400">${donor.bloodGroup}</span></p>
+                            <p class="text-sm text-gray-400">Contact: ${donor.contact}</p>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button data-id="${donor.id}" class="edit-donor-btn bg-gray-600 text-white p-2 rounded-lg hover:bg-gray-500 transition-colors duration-300">Edit</button>
+                            <button data-id="${donor.id}" class="delete-donor-btn bg-red-600 text-white p-2 rounded-lg hover:bg-red-700 transition-colors duration-300">Delete</button>
+                        </div>
+                    `;
+                    donorsList.appendChild(li);
+                });
+                document.querySelectorAll('.edit-donor-btn').forEach(button => button.addEventListener('click', handleEditDonorClick));
+                document.querySelectorAll('.delete-donor-btn').forEach(button => button.addEventListener('click', handleDeleteDonorClick));
+            }
+        };
+
+        const renderPatients = (patients) => {
+            const patientsList = document.getElementById('patientsList');
+            patientsList.innerHTML = '';
+            if (patients.length === 0) {
+                patientsList.innerHTML = '<li class="text-gray-400 text-center">No patients found. Add a new patient.</li>';
+            } else {
+                patients.forEach(patient => {
+                    const li = document.createElement('li');
+                    li.className = 'p-4 bg-white/5 rounded-lg flex justify-between items-center shadow-lg';
+                    li.innerHTML = `
+                        <div>
+                            <p class="text-xl font-bold">${patient.name}</p>
+                            <p class="text-sm text-gray-400">Blood Group: <span class="font-semibold text-red-400">${patient.bloodGroup}</span></p>
+                            <p class="text-sm text-gray-400">Contact: ${patient.contact}</p>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button data-id="${patient.id}" class="edit-patient-btn bg-gray-600 text-white p-2 rounded-lg hover:bg-gray-500 transition-colors duration-300">Edit</button>
+                            <button data-id="${patient.id}" class="delete-patient-btn bg-red-600 text-white p-2 rounded-lg hover:bg-red-700 transition-colors duration-300">Delete</button>
+                        </div>
+                    `;
+                    patientsList.appendChild(li);
+                });
+                document.querySelectorAll('.edit-patient-btn').forEach(button => button.addEventListener('click', handleEditPatientClick));
+                document.querySelectorAll('.delete-patient-btn').forEach(button => button.addEventListener('click', handleDeletePatientClick));
+            }
+        };
+        
+        const handleAddDonor = async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('donorName').value;
+            const bloodGroup = document.getElementById('donorBloodGroup').value;
+            const contact = document.getElementById('donorContact').value;
+            const donorId = currentEditId;
+            const method = isEditing ? 'PUT' : 'POST';
+            const url = isEditing ? `${BACKEND_URL}/donors/${donorId}` : `${BACKEND_URL}/donors`;
+
+            if (!name || !bloodGroup || !contact) {
+                showNotification("Please fill all fields.", 'bg-red-500');
+                return;
+            }
+
+            try {
+                const response = await fetch(url, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, bloodGroup, contact })
+                });
+
+                if (!response.ok) throw new Error('Failed to save donor.');
+                showNotification(`Donor ${isEditing ? 'updated' : 'added'} successfully!`, 'bg-green-500');
+                e.target.reset();
+                isEditing = false;
+                currentEditId = null;
+                document.getElementById('donorFormBtn').textContent = 'Add Donor';
+                fetchData(); // Refresh data after saving
+            } catch (e) {
+                console.error("Error saving donor:", e);
+                showNotification(`Error saving donor: ${e.message}`, 'bg-red-500');
+            }
+        };
+
+        const handleEditDonorClick = (e) => {
+            const donorId = e.target.dataset.id;
+            const donor = currentDonors.find(d => d.id == donorId);
+            if (donor) {
+                document.getElementById('donorName').value = donor.name;
+                document.getElementById('donorBloodGroup').value = donor.bloodGroup;
+                document.getElementById('donorContact').value = donor.contact;
+                isEditing = true;
+                currentEditId = donorId;
+                document.getElementById('donorFormBtn').textContent = 'Update Donor';
+                showDonorsPage();
+            }
+        };
+
+        const handleDeleteDonorClick = async (e) => {
+            const donorId = e.target.dataset.id;
+            try {
+                const response = await fetch(`${BACKEND_URL}/donors/${donorId}`, {
+                    method: 'DELETE'
+                });
+                if (!response.ok) throw new Error('Failed to delete donor.');
+                showNotification("Donor deleted successfully!", 'bg-green-500');
+                fetchData();
+            } catch (e) {
+                console.error("Error deleting donor:", e);
+                showNotification(`Error deleting donor: ${e.message}`, 'bg-red-500');
+            }
+        };
+
+        const handleAddPatient = async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('patientName').value;
+            const bloodGroup = document.getElementById('patientBloodGroup').value;
+            const contact = document.getElementById('patientContact').value;
+            const patientId = currentEditId;
+            const method = isEditing ? 'PUT' : 'POST';
+            const url = isEditing ? `${BACKEND_URL}/patients/${patientId}` : `${BACKEND_URL}/patients`;
+
+            if (!name || !bloodGroup || !contact) {
+                showNotification("Please fill all fields.", 'bg-red-500');
+                return;
+            }
+
+            try {
+                const response = await fetch(url, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, bloodGroup, contact })
+                });
+
+                if (!response.ok) throw new Error('Failed to save patient.');
+                showNotification(`Patient ${isEditing ? 'updated' : 'added'} successfully!`, 'bg-green-500');
+                e.target.reset();
+                isEditing = false;
+                currentEditId = null;
+                document.getElementById('patientFormBtn').textContent = 'Add Patient';
+                fetchData(); // Refresh data after saving
+            } catch (e) {
+                console.error("Error saving patient:", e);
+                showNotification(`Error saving patient: ${e.message}`, 'bg-red-500');
+            }
+        };
+
+        const handleEditPatientClick = (e) => {
+            const patientId = e.target.dataset.id;
+            const patient = currentPatients.find(p => p.id == patientId);
+            if (patient) {
+                document.getElementById('patientName').value = patient.name;
+                document.getElementById('patientBloodGroup').value = patient.bloodGroup;
+                document.getElementById('patientContact').value = patient.contact;
+                isEditing = true;
+                currentEditId = patientId;
+                document.getElementById('patientFormBtn').textContent = 'Update Patient';
+                showPatientsPage();
+            }
+        };
+
+        const handleDeletePatientClick = async (e) => {
+            const patientId = e.target.dataset.id;
+            try {
+                const response = await fetch(`${BACKEND_URL}/patients/${patientId}`, {
+                    method: 'DELETE'
+                });
+                if (!response.ok) throw new Error('Failed to delete patient.');
+                showNotification("Patient deleted successfully!", 'bg-green-500');
+                fetchData();
+            } catch (e) {
+                console.error("Error deleting patient:", e);
+                showNotification(`Error deleting patient: ${e.message}`, 'bg-red-500');
+            }
+        };
+
+
+        const handleLogin = (e) => {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const contact = document.getElementById('contact').value;
+
+            if (username === "admin" && password === "password" && contact) {
+                document.getElementById('login-page').classList.add('hidden');
+                document.getElementById('main-content').classList.remove('hidden');
+                showNotification("Login successful!", 'bg-green-500');
+                fetchData();
+                setInterval(fetchData, 5000);
+            } else {
+                showNotification("Invalid credentials. Please fill all fields.", 'bg-red-500');
+            }
+        };
+
+        const handleLogout = () => {
+            document.getElementById('main-content').classList.add('hidden');
+            document.getElementById('login-page').classList.remove('hidden');
+            showNotification("Logged out successfully!", 'bg-green-500');
+        };
+
+        const showDonorsPage = () => {
+            document.getElementById('home-tab').classList.add('hidden');
+            document.getElementById('donors-tab').classList.remove('hidden');
+            document.getElementById('patients-tab').classList.add('hidden');
+        };
+
+        const showPatientsPage = () => {
+            document.getElementById('home-tab').classList.add('hidden');
+            document.getElementById('donors-tab').classList.add('hidden');
+            document.getElementById('patients-tab').classList.remove('hidden');
+        };
+        
+        const showHomePage = () => {
+            document.getElementById('home-tab').classList.remove('hidden');
+            document.getElementById('donors-tab').classList.add('hidden');
+            document.getElementById('patients-tab').classList.add('hidden');
+        };
+
+        const filterDonors = (e) => {
+            const query = e.target.value.toLowerCase();
+            const filtered = currentDonors.filter(donor => 
+                donor.name.toLowerCase().includes(query) ||
+                donor.bloodGroup.toLowerCase().includes(query) ||
+                donor.contact.toLowerCase().includes(query)
+            );
+            renderDonors(filtered);
+        };
+
+        const filterPatients = (e) => {
+            const query = e.target.value.toLowerCase();
+            const filtered = currentPatients.filter(patient => 
+                patient.name.toLowerCase().includes(query) ||
+                patient.bloodGroup.toLowerCase().includes(query) ||
+                patient.contact.toLowerCase().includes(query)
+            );
+            renderPatients(filtered);
+        };
+
+        const publicSearch = () => {
+            const query = document.getElementById('publicSearchInput').value.toLowerCase();
+            const resultsList = document.getElementById('publicSearchResults');
+            resultsList.innerHTML = '';
+            
+            if (query === "") {
+                resultsList.innerHTML = '';
+                return;
+            }
+            
+            const filteredDonors = currentDonors.filter(donor => donor.bloodGroup.toLowerCase() === query);
+
+            if (filteredDonors.length === 0) {
+                resultsList.innerHTML = `<li class="text-gray-400 text-center">No donors found for blood group "${query.toUpperCase()}".</li>`;
+            } else {
+                resultsList.innerHTML = `<li class="font-bold text-lg mb-2 text-white">Available Donors (${filteredDonors.length}):</li>`;
+                filteredDonors.forEach(donor => {
+                    const li = document.createElement('li');
+                    li.className = 'p-2 bg-white/10 rounded-lg mb-1';
+                    li.innerHTML = `<span class="font-semibold">${donor.name}</span> - ${donor.contact}`;
+                    resultsList.appendChild(li);
+                });
+            }
+        };
+
+        const animateStats = () => {
+            let donors = 1000;
+            let fulfilled = 500;
+            let hospitals = 200;
+
+            setInterval(() => {
+                donors += Math.floor(Math.random() * 5);
+                fulfilled += Math.floor(Math.random() * 3);
+                hospitals += Math.floor(Math.random() * 1);
+
+                document.getElementById('donorCount').textContent = donors;
+                document.getElementById('fulfilledCount').textContent = fulfilled;
+                document.getElementById('hospitalCount').textContent = hospitals;
+            }, 5000);
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('loginForm').addEventListener('submit', handleLogin);
+            document.getElementById('donorForm').addEventListener('submit', handleAddDonor);
+            document.getElementById('patientForm').addEventListener('submit', handleAddPatient);
+            document.getElementById('logoutButton').addEventListener('click', handleLogout);
+            document.getElementById('donateButton').addEventListener('click', showDonorsPage);
+            document.getElementById('needButton').addEventListener('click', showPatientsPage);
+
+            // Add search event listeners
+            document.getElementById('donorSearch').addEventListener('input', filterDonors);
+            document.getElementById('patientSearch').addEventListener('input', filterPatients);
+            document.getElementById('publicSearchBtn').addEventListener('click', publicSearch);
+            document.getElementById('publicSearchInput').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    publicSearch();
+                }
+            });
+
+            animateStats();
+        });
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #121212;
+            color: #e0e0e0;
+        }
+        .container {
+            max-width: 1000px;
+        }
+    </style>
+</head>
+<body class="p-6">
+    <div id="notification" class="hidden"></div>
+
+    <!-- Login Page -->
+    <div id="login-page" class="flex items-center justify-center min-h-screen p-4">
+        <div class="bg-gray-900 rounded-2xl shadow-2xl overflow-hidden md:flex md:w-3/4 lg:w-2/3 max-w-5xl">
+            <!-- Left Side (Marketing & Stats) -->
+            <div class="relative bg-red-600 md:w-1/2 p-8 md:p-12 text-white flex flex-col justify-between items-center text-center">
+                <div class="w-full flex justify-between items-center mb-10">
+                    <div class="flex items-center space-x-2 font-bold text-xl">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 21.35c-1.57-1.57-3.8-3.9-5.96-6.15C3.8 11.83 2 9.21 2 7c0-3.31 2.69-6 6-6 1.34 0 2.61.46 3.63 1.22l.37.28.37-.28C13.39 1.46 14.66 1 16 1c3.31 0 6 2.69 6 6 0 2.21-1.8 4.83-4.04 8.2-2.16 2.25-4.39 4.58-5.96 6.15z"/>
+                        </svg>
+                        BLOOD
+                    </div>
+                </div>
+                <div class="flex-grow flex flex-col justify-center items-center space-y-6">
+                    <h1 class="text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight">
+                        Find Blood. Save Lives.
+                    </h1>
+                    
+                    <!-- Public Search Section -->
+                    <div class="w-full space-y-2">
+                        <input type="text" id="publicSearchInput" placeholder="Enter blood type (e.g., O+)" class="w-full p-3 rounded-lg bg-white bg-opacity-20 border border-white border-opacity-30 focus:outline-none focus:ring-2 focus:ring-red-500 placeholder-white">
+                        <button id="publicSearchBtn" class="w-full bg-white bg-opacity-30 text-white font-bold p-3 rounded-lg shadow-lg hover:bg-opacity-40 transition-colors duration-300">Search for Blood</button>
+                        <ul id="publicSearchResults" class="text-left w-full mt-4 space-y-2 text-gray-200">
+                            <!-- Results will be displayed here -->
+                        </ul>
+                    </div>
+                    
+                    <div class="grid grid-cols-3 gap-4 w-full mt-6">
+                        <div class="p-4 bg-white bg-opacity-20 rounded-lg backdrop-blur-sm">
+                            <h3 id="donorCount" class="text-2xl md:text-3xl font-bold">1000+</h3>
+                            <p class="text-xs md:text-sm">Donors</p>
+                        </div>
+                        <div class="p-4 bg-white bg-opacity-20 rounded-lg backdrop-blur-sm">
+                            <h3 id="fulfilledCount" class="text-2xl md:text-3xl font-bold">500+</h3>
+                            <p class="text-xs md:text-sm">Requests Fulfilled</p>
+                        </div>
+                        <div class="p-4 bg-white bg-opacity-20 rounded-lg backdrop-blur-sm">
+                            <h3 id="hospitalCount" class="text-2xl md:text-3xl font-bold">200+</h3>
+                            <p class="text-xs md:text-sm">Hospitals</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- Right Side (Login Form) -->
+            <div class="bg-gray-800 md:w-1/2 p-8 md:p-12 text-white flex flex-col justify-center items-center">
+                <h2 class="text-3xl font-bold mb-6 text-center">Admin Login</h2>
+                <form id="loginForm" class="w-full space-y-6 max-w-xs">
+                    <div>
+                        <input type="text" id="username" placeholder="Username or Email ID" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                    </div>
+                    <div>
+                        <input type="password" id="password" placeholder="Password" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                    </div>
+                    <div>
+                        <input type="tel" id="contact" placeholder="Contact Number (mandatory)" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                    </div>
+                    <button type="submit" class="w-full bg-red-600 text-white font-bold p-3 rounded-lg shadow-lg hover:bg-red-700 transition-colors duration-300">Login</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Main Blood Bank App Content (Initially hidden) -->
+    <div class="container mx-auto p-8 bg-gray-900 rounded-xl shadow-2xl space-y-8 hidden" id="main-content">
+        <header class="text-center mb-10 flex justify-between items-center">
+            <h1 class="text-4xl md:text-5xl font-extrabold text-red-500 mb-2">Blood Bank Management</h1>
+            <button id="logoutButton" class="bg-gray-700 text-white font-bold py-2 px-4 rounded-lg hover:bg-gray-600 transition-colors duration-300">Logout</button>
+        </header>
+
+        <!-- Home page content -->
+        <div id="home-tab" class="space-y-8">
+            <h2 class="text-3xl font-bold text-center">What do you want to do?</h2>
+            <div class="flex justify-center space-x-6">
+                <button id="donateButton" class="flex flex-col items-center justify-center p-8 bg-red-600 text-white rounded-xl shadow-lg hover:bg-red-700 transition-colors duration-300 transform hover:scale-105">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-16 h-16 mb-4" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 21.35c-1.57-1.57-3.8-3.9-5.96-6.15C3.8 11.83 2 9.21 2 7c0-3.31 2.69-6 6-6 1.34 0 2.61.46 3.63 1.22l.37.28.37-.28C13.39 1.46 14.66 1 16 1c3.31 0 6 2.69 6 6 0 2.21-1.8 4.83-4.04 8.2-2.16 2.25-4.39 4.58-5.96 6.15z"/>
+                    </svg>
+                    <span class="text-lg font-bold">Donate Blood</span>
+                </button>
+                <button id="needButton" class="flex flex-col items-center justify-center p-8 bg-gray-700 text-white rounded-xl shadow-lg hover:bg-gray-600 transition-colors duration-300 transform hover:scale-105">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-16 h-16 mb-4" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 21.35c-1.57-1.57-3.8-3.9-5.96-6.15C3.8 11.83 2 9.21 2 7c0-3.31 2.69-6 6-6 1.34 0 2.61.46 3.63 1.22l.37.28.37-.28C13.39 1.46 14.66 1 16 1c3.31 0 6 2.69 6 6 0 2.21-1.8 4.83-4.04 8.2-2.16 2.25-4.39 4.58-5.96 6.15z"/>
+                    </svg>
+                    <span class="text-lg font-bold">Need Blood</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Donors Tab (Initially hidden) -->
+        <div id="donors-tab" class="hidden space-y-6">
+            <h2 class="text-2xl font-bold mb-4 text-center text-red-400">Add New Donor</h2>
+            <div class="grid md:grid-cols-2 gap-8">
+                <!-- Add Donor Form -->
+                <div class="bg-gray-800 rounded-xl p-6 shadow-xl">
+                    <form id="donorForm" class="space-y-4">
+                        <div>
+                            <label for="donorName" class="block text-sm font-medium text-gray-400 mb-1">Name</label>
+                            <input type="text" id="donorName" name="donorName" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                        </div>
+                        <div>
+                            <label for="donorBloodGroup" class="block text-sm font-medium text-gray-400 mb-1">Blood Group</label>
+                            <select id="donorBloodGroup" name="donorBloodGroup" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                                <option value="" disabled selected>Select a group</option>
+                                <option value="A+">A+</option>
+                                <option value="A-">A-</option>
+                                <option value="B+">B+</option>
+                                <option value="B-">B-</option>
+                                <option value="AB+">AB+</option>
+                                <option value="AB-">AB-</option>
+                                <option value="O+">O+</option>
+                                <option value="O-">O-</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="donorContact" class="block text-sm font-medium text-gray-400 mb-1">Contact</label>
+                            <input type="text" id="donorContact" name="donorContact" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                        </div>
+                        <button type="submit" id="donorFormBtn" class="w-full bg-red-600 text-white font-bold p-3 rounded-lg shadow-lg hover:bg-red-700 transition-colors duration-300">Add Donor</button>
+                    </form>
+                </div>
+                <!-- Donors List -->
+                <div class="bg-gray-800 rounded-xl p-6 shadow-xl">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-2xl font-bold text-red-400">Current Donors</h2>
+                        <input type="text" id="donorSearch" placeholder="Search donors..." class="w-1/2 p-2 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                    </div>
+                    <ul id="donorsList" class="space-y-3">
+                        <!-- Donor list items will be rendered here dynamically -->
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Patients Tab (Initially hidden) -->
+        <div id="patients-tab" class="hidden space-y-6">
+            <h2 class="text-2xl font-bold mb-4 text-center text-red-400">Add New Patient</h2>
+            <div class="grid md:grid-cols-2 gap-8">
+                <!-- Add Patient Form -->
+                <div class="bg-gray-800 rounded-xl p-6 shadow-xl">
+                    <form id="patientForm" class="space-y-4">
+                        <div>
+                            <label for="patientName" class="block text-sm font-medium text-gray-400 mb-1">Name</label>
+                            <input type="text" id="patientName" name="patientName" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-500">
+                        </div>
+                        <div>
+                            <label for="patientBloodGroup" class="block text-sm font-medium text-gray-400 mb-1">Blood Group</label>
+                            <select id="patientBloodGroup" name="patientBloodGroup" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                                <option value="" disabled selected>Select a group</option>
+                                <option value="A+">A+</option>
+                                <option value="A-">A-</option>
+                                <option value="B+">B+</option>
+                                <option value="B-">B-</option>
+                                <option value="AB+">AB+</option>
+                                <option value="AB-">AB-</option>
+                                <option value="O+">O+</option>
+                                <option value="O-">O-</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="patientContact" class="block text-sm font-medium text-gray-400 mb-1">Contact</label>
+                            <input type="text" id="patientContact" name="patientContact" required class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                        </div>
+                        <button type="submit" id="patientFormBtn" class="w-full bg-red-600 text-white font-bold p-3 rounded-lg shadow-lg hover:bg-red-700 transition-colors duration-300">Add Patient</button>
+                    </form>
+                </div>
+                <!-- Patients List -->
+                <div class="bg-gray-800 rounded-xl p-6 shadow-xl">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-2xl font-bold text-red-400">Current Patients</h2>
+                        <input type="text" id="patientSearch" placeholder="Search patients..." class="w-1/2 p-2 rounded-lg bg-gray-700 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-red-500">
+                    </div>
+                    <ul id="patientsList" class="space-y-3">
+                        <!-- Patient list items will be rendered here dynamically -->
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
